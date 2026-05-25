@@ -2,15 +2,40 @@
 
 import { Logo } from "@/components/Logo";
 import { Button } from "@/components/ui/button";
-import { Camera, Microphone } from "@hugeicons/core-free-icons";
+import {
+  Camera,
+  Microphone,
+  PhoneOff,
+  CameraOff01Icon as CameraOff,
+  MicOff02Icon as MicrophoneOff,
+  Logout01Icon as LogoutIcon,
+  Link as LinkIcon,
+  X as CloseIcon,
+  Profile,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
+import { useSession } from "next-auth/react";
 import * as React from "react";
 import { io, Socket } from "socket.io-client";
+import { recordConnection } from "@/lib/connections";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 export default function RoomPage() {
   const params = useParams();
+  const router = useRouter();
+  const { data: session } = useSession();
   const roomId = params.id as string;
+  const userEmail = session?.user?.email || "";
 
   const socketRef = React.useRef<Socket | null>(null);
   const pcRef = React.useRef<RTCPeerConnection | null>(null);
@@ -18,10 +43,26 @@ export default function RoomPage() {
   const localVideoRef = React.useRef<HTMLVideoElement>(null);
   const remoteVideoRef = React.useRef<HTMLVideoElement>(null);
   const roleRef = React.useRef<"caller" | "callee" | null>(null);
+  const timerRef = React.useRef<NodeJS.Timeout | null>(null);
 
   const [status, setStatus] = React.useState("Joining room...");
   const [videoEnabled, setVideoEnabled] = React.useState(true);
   const [audioEnabled, setAudioEnabled] = React.useState(true);
+  const [elapsedSeconds, setElapsedSeconds] = React.useState(0);
+  const [callConnected, setCallConnected] = React.useState(false);
+  const [peerConnected, setPeerConnected] = React.useState(false);
+  const [connectRequested, setConnectRequested] = React.useState(false);
+  const [showConnectRequest, setShowConnectRequest] = React.useState(false);
+  const [bothConnected, setBothConnected] = React.useState(false);
+  const [myName, setMyName] = React.useState("");
+  const [peerName, setPeerName] = React.useState("");
+  const [showContactDetailsDialog, setShowContactDetailsDialog] =
+    React.useState(false);
+  const [showLeaveConfirmDialog, setShowLeaveConfirmDialog] =
+    React.useState(false);
+  const [linkedinUsername, setLinkedinUsername] = React.useState("");
+  const [peerLinkedinUsername, setPeerLinkedinUsername] = React.useState("");
+  const [peerEmail, setPeerEmail] = React.useState("");
 
   const toggleVideo = () => {
     const stream = localStreamRef.current;
@@ -35,6 +76,77 @@ export default function RoomPage() {
     if (!stream) return;
     stream.getAudioTracks().forEach((t) => (t.enabled = !t.enabled));
     setAudioEnabled((prev) => !prev);
+  };
+
+  const formatTime = (seconds: number) => {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${mins}:${secs.toString().padStart(2, "0")}`;
+  };
+
+  const handleLeave = () => {
+    setShowLeaveConfirmDialog(true);
+  };
+
+  const confirmLeave = () => {
+    setShowLeaveConfirmDialog(false);
+    if (socketRef.current) {
+      socketRef.current.emit("user-left", { roomId });
+      socketRef.current.disconnect();
+    }
+    if (pcRef.current) pcRef.current.close();
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach((t) => t.stop());
+    }
+    if (timerRef.current) clearInterval(timerRef.current);
+    router.push("/lobby");
+  };
+
+  const handleConnect = () => {
+    setShowContactDetailsDialog(true);
+  };
+
+  const submitContactDetails = () => {
+    if (!linkedinUsername.trim()) return;
+    setMyName(session?.user?.name || "");
+    setConnectRequested(true);
+    socketRef.current?.emit("connect-request", {
+      roomId,
+      name: session?.user?.name || "",
+      image: session?.user?.image || "",
+      email: session?.user?.email || "",
+      linkedinUsername: linkedinUsername,
+    });
+    setLinkedinUsername("");
+    setShowContactDetailsDialog(false);
+  };
+
+  const acceptConnection = () => {
+    if (!linkedinUsername.trim()) return;
+    setMyName(session?.user?.name || "");
+    setBothConnected(true);
+    setPeerConnected(true);
+    socketRef.current?.emit("connect-accepted", {
+      roomId,
+      name: session?.user?.name || "",
+      image: session?.user?.image || "",
+      email: session?.user?.email || "",
+      linkedinUsername: linkedinUsername,
+    });
+
+    // Record connection - ONLY the acceptor records
+    if (userEmail && peerEmail && peerName) {
+      recordConnection(
+        userEmail,
+        peerEmail,
+        session?.user?.name || "",
+        peerName,
+        roomId,
+        "accepted",
+      ).catch((err) => console.error("Failed to record connection:", err));
+    }
+    setLinkedinUsername("");
+    setShowContactDetailsDialog(false);
   };
 
   React.useEffect(() => {
@@ -102,6 +214,7 @@ export default function RoomPage() {
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       socket.emit("offer", { roomId, offer });
+      setCallConnected(true);
     });
 
     socket.on("offer", async ({ offer }) => {
@@ -112,11 +225,13 @@ export default function RoomPage() {
       await pc.setLocalDescription(answer);
       socket.emit("answer", { roomId, answer });
       setStatus("Connected!");
+      setCallConnected(true);
     });
 
     socket.on("answer", async ({ answer }) => {
       await pcRef.current?.setRemoteDescription(answer);
       setStatus("Connected!");
+      setCallConnected(true);
     });
 
     socket.on("ice-candidate", async ({ candidate }) => {
@@ -132,12 +247,85 @@ export default function RoomPage() {
       if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
     });
 
+    socket.on(
+      "connect-request",
+      ({
+        name,
+        image,
+        email,
+        linkedinUsername,
+      }: {
+        name: string;
+        image?: string;
+        email?: string;
+        linkedinUsername?: string;
+      }) => {
+        setPeerName(name);
+        setPeerEmail(email || "");
+        setPeerLinkedinUsername(linkedinUsername || "");
+        // Receiver goes directly to accepting dialog (skip simple accept/reject)
+        setShowConnectRequest(true);
+        setShowContactDetailsDialog(true);
+      },
+    );
+
+    socket.on(
+      "connect-accepted",
+      ({
+        name,
+        image,
+        linkedinUsername,
+      }: {
+        name: string;
+        image?: string;
+        linkedinUsername?: string;
+      }) => {
+        setPeerName(name);
+        setPeerLinkedinUsername(linkedinUsername || "");
+        setBothConnected(true);
+        setPeerConnected(true);
+      },
+    );
+
+    socket.on("connect-rejected", () => {
+      setStatus("Connection request rejected.");
+      setConnectRequested(false);
+    });
+
+    socket.on("user-left", () => {
+      setStatus("Peer left the room.");
+      setTimeout(() => {
+        router.push("/lobby");
+      }, 2000);
+    });
+
     return () => {
       socket.disconnect();
       pcRef.current?.close();
       localStreamRef.current?.getTracks().forEach((t) => t.stop());
+      if (timerRef.current) clearInterval(timerRef.current);
     };
   }, [roomId]);
+
+  React.useEffect(() => {
+    if (!callConnected) return;
+
+    const maxDuration = 5 * 60; // 5 minutes in seconds
+    timerRef.current = setInterval(() => {
+      setElapsedSeconds((prev) => {
+        const next = prev + 1;
+        if (next >= maxDuration) {
+          setStatus("Time's up! Disconnecting...");
+          handleLeave();
+        }
+        return next;
+      });
+    }, 1000);
+
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current);
+    };
+  }, [callConnected]);
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center p-4">
@@ -145,15 +333,36 @@ export default function RoomPage() {
         <Logo />
       </header>
 
-      <main className="flex flex-1  flex-col items-center justify-center px-4">
+      <main className="flex flex-1  -mt-8 flex-col items-center justify-center px-4">
         <h1 className="text-base font-semibold mb-1 text-black">
           Room: {roomId}
         </h1>
-        <p className="mb-4 text-sm text-black/70">{status}</p>
+        <div className="mb-4 flex items-center gap-4 flex-col">
+          <p className="text-sm text-black/70">{status}</p>
+          {callConnected && (
+            <div className="flex items-center gap-2 bg-blue-100 px-3 py-1 rounded">
+              <span className="text-xs font-semibold text-blue-900">Time:</span>
+              <span className="text-sm font-mono text-blue-900">
+                {formatTime(elapsedSeconds)} / 5:00
+              </span>
+            </div>
+          )}
+          {/* {bothConnected && (
+            <div className="bg-green-50 border border-green-200 rounded-lg p-4 w-full max-w-sm">
+              <h3 className="font-semibold text-green-900 mb-2">Connected!</h3>
+              <p className="text-sm text-green-800">
+                You: <span className="font-semibold">{myName}</span>
+              </p>
+              <p className="text-sm text-green-800">
+                Peer: <span className="font-semibold">{peerName}</span>
+              </p>
+            </div>
+          )} */}
+        </div>
 
         <div className="flex gap-4 mb-6">
           <div className="flex flex-col items-center gap-2">
-            <span className="text-xs text-gray-500">You</span>
+            <span className="text-xs text-gray-500">{myName || "You"}</span>
             <video
               ref={localVideoRef}
               autoPlay
@@ -164,7 +373,9 @@ export default function RoomPage() {
           </div>
 
           <div className="flex flex-col items-center gap-2">
-            <span className="text-xs text-gray-500">Remote</span>
+            <span className="text-xs text-gray-500">
+              {peerName || "Remote"}
+            </span>
             {/* ✅ no muted attribute here */}
             <video
               ref={remoteVideoRef}
@@ -176,19 +387,16 @@ export default function RoomPage() {
         </div>
 
         {/* Controls */}
-        <div className="flex gap-3">
+        <div className="flex gap-3 flex-wrap justify-center">
           <Button
             size={"icon-lg"}
             onClick={toggleVideo}
-            className={`px-4 py-4 text-sm font-medium transition-colors ${
-              videoEnabled
-                ? "bg-gray-200 text-gray-800 hover:bg-gray-300"
-                : "bg-red-500 text-white hover:bg-red-600"
-            }`}
+            className={`px-4 py-4 text-sm font-medium transition-colors 
+                bg-gray-200 text-gray-800 hover:bg-gray-300`}
           >
             <HugeiconsIcon
               size={24}
-              icon={Camera}
+              icon={videoEnabled ? Camera : CameraOff}
               color="currentColor"
               strokeWidth={1.5}
             />
@@ -197,20 +405,145 @@ export default function RoomPage() {
           <Button
             size={"icon-lg"}
             onClick={toggleAudio}
-            className={`px-4 py-4 text-sm font-medium transition-colors ${
-              audioEnabled
-                ? "bg-gray-200 text-gray-800 hover:bg-gray-300"
-                : "bg-red-500 text-white hover:bg-red-600"
-            }`}
+            className={`px-4 py-4 text-sm font-medium transition-color bg-gray-200 text-gray-800 hover:bg-gray-300"`}
           >
             <HugeiconsIcon
               size={24}
-              icon={Microphone}
+              icon={audioEnabled ? Microphone : MicrophoneOff}
               color="currentColor"
               strokeWidth={1.5}
             />
           </Button>
+
+          {callConnected && (
+            <>
+              <Button
+                size={"icon-lg"}
+                onClick={handleConnect}
+                disabled={connectRequested}
+                className={`px-4 py-4 text-sm font-medium transition-colors flex items-center gap-2 ${
+                  connectRequested
+                    ? "bg-yellow-500 text-white"
+                    : "bg-gray-200 text-gray-800 hover:bg-gray-300"
+                }`}
+              >
+                <HugeiconsIcon
+                  size={18}
+                  icon={LinkIcon}
+                  color="currentColor"
+                  strokeWidth={1.5}
+                />
+              </Button>
+
+              <Button
+                size={"icon-lg"}
+                onClick={handleLeave}
+                className="px-4 py-4 text-sm font-medium bg-red-500 text-white hover:bg-red-600 transition-colors flex items-center gap-2"
+              >
+                <HugeiconsIcon
+                  size={18}
+                  icon={LogoutIcon}
+                  color="currentColor"
+                  strokeWidth={1.5}
+                />
+              </Button>
+            </>
+          )}
         </div>
+
+        {/* Connect Request Dialog - REMOVED: Now goes directly to contact details */}
+
+        {/* Contact Details Dialog */}
+        <AlertDialog
+          open={showContactDetailsDialog}
+          onOpenChange={setShowContactDetailsDialog}
+        >
+          <AlertDialogContent className="max-w-md">
+            {showConnectRequest ? (
+              <>
+                <AlertDialogTitle>Accept Connection</AlertDialogTitle>
+                <div className="space-y-4 py-4">
+                  {/* Peer's LinkedIn Profile */}
+
+                  {/* Your LinkedIn Username */}
+                  <div className="space-y-2">
+                    <Label htmlFor="linkedin-username">
+                      Your LinkedIn Username
+                    </Label>
+                    <Input
+                      id="linkedin-username"
+                      placeholder="your-linkedin-username"
+                      value={linkedinUsername}
+                      onChange={(e) => setLinkedinUsername(e.target.value)}
+                      className="w-full"
+                    />
+                  </div>
+                </div>
+                <div className="flex gap-2 justify-end">
+                  <AlertDialogCancel>Reject</AlertDialogCancel>
+                  <Button
+                    onClick={acceptConnection}
+                    disabled={!linkedinUsername.trim()}
+                    className="bg-green-600 text-white hover:bg-green-700"
+                  >
+                    Accept & Connect
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <>
+                <AlertDialogTitle>Send Connection Request</AlertDialogTitle>
+                <div className="space-y-4 py-4">
+                  {/* LinkedIn Username */}
+                  <div className="space-y-2">
+                    <Label htmlFor="init-linkedin">
+                      Your LinkedIn Username *
+                    </Label>
+                    <Input
+                      id="init-linkedin"
+                      placeholder="your-linkedin-username"
+                      value={linkedinUsername}
+                      onChange={(e) => setLinkedinUsername(e.target.value)}
+                      className="w-full"
+                    />
+                  </div>
+                </div>
+                <div className="flex gap-2 justify-end">
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <Button
+                    onClick={submitContactDetails}
+                    disabled={!linkedinUsername.trim()}
+                    className="bg-blue-600 text-white hover:bg-blue-700"
+                  >
+                    Send Request
+                  </Button>
+                </div>
+              </>
+            )}
+          </AlertDialogContent>
+        </AlertDialog>
+
+        {/* Leave Confirmation Dialog */}
+        <AlertDialog
+          open={showLeaveConfirmDialog}
+          onOpenChange={setShowLeaveConfirmDialog}
+        >
+          <AlertDialogContent>
+            <AlertDialogTitle>Leave Room?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to leave this room? The call will end.
+            </AlertDialogDescription>
+            <div className="flex gap-2 justify-end mt-4">
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={confirmLeave}
+                className="bg-red-600 text-white hover:bg-red-700"
+              >
+                Leave
+              </AlertDialogAction>
+            </div>
+          </AlertDialogContent>
+        </AlertDialog>
       </main>
     </div>
   );

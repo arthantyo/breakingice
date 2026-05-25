@@ -1,16 +1,96 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useSession, signOut } from "next-auth/react";
 import { Button } from "@/components/ui/button";
 import { socket } from "@/lib/socket";
 import { Spinner } from "@/components/ui/spinner";
 import { Logo } from "@/components/Logo";
+import {
+  Camera,
+  TradeUpIcon,
+  Up,
+  X,
+  Menu,
+  X as Close,
+  History,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { getUserConnections } from "@/lib/connections";
 
 export default function LobbyPage() {
   const router = useRouter();
+  const { data: session } = useSession();
+
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState("");
+  const [cameraEnabled, setCameraEnabled] = useState(true);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showConnectionHistory, setShowConnectionHistory] = useState(false);
+  const [connections, setConnections] = useState<any[]>([]);
+  const [connectionsLoading, setConnectionsLoading] = useState(true);
+  const [weeklyCount, setWeeklyCount] = useState(0);
+
+  // 🎥 Start camera on mount
+  useEffect(() => {
+    async function startCamera() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: true,
+          audio: false,
+        });
+
+        streamRef.current = stream;
+
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+        }
+      } catch (err) {
+        console.error("Camera error:", err);
+        setStatus("Camera permission denied");
+      }
+    }
+
+    startCamera();
+
+    return () => {
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
+
+  // 📊 Fetch connection history
+  useEffect(() => {
+    async function fetchConnections() {
+      if (!session?.user?.email) return;
+
+      try {
+        setConnectionsLoading(true);
+        const allConnections = await getUserConnections(session.user.email);
+        setConnections(allConnections);
+
+        // Count connections from this week
+        const now = new Date();
+        const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+        const thisWeek = allConnections.filter((conn) => {
+          const acceptedDate = new Date(conn.accepted_at);
+          return acceptedDate >= weekAgo;
+        });
+        setWeeklyCount(thisWeek.length);
+      } catch (err) {
+        console.error("Error fetching connections:", err);
+        setConnections([]);
+        setWeeklyCount(0);
+      } finally {
+        setConnectionsLoading(false);
+      }
+    }
+
+    fetchConnections();
+  }, [session?.user?.email]);
 
   useEffect(() => {
     function onWaiting() {
@@ -37,30 +117,190 @@ export default function LobbyPage() {
     socket.emit("find-match");
   }
 
+  function toggleCamera() {
+    if (streamRef.current) {
+      streamRef.current.getVideoTracks().forEach((track) => {
+        track.enabled = !track.enabled;
+      });
+      setCameraEnabled((prev) => !prev);
+    }
+  }
+
+  function removeCamera() {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    streamRef.current = null;
+    setCameraEnabled(false);
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-white dark:bg-black font-sans">
       {/* Navbar */}
-      <header className="w-full  px-6 py-4 flex items-center justify-center">
+      <header className="w-full px-6 py-4 flex items-center justify-between border-b border-black/10 dark:border-white/10">
+        {/* Settings Button (Top Left) */}
+        <div className="relative">
+          <button
+            onClick={() => setShowSettings(!showSettings)}
+            className="p-2 hover:bg-black/10 dark:hover:bg-white/10 rounded-lg transition"
+            title="Settings"
+          >
+            <HugeiconsIcon icon={Menu} className="h-6 w-6" />
+          </button>
+
+          {/* Settings Dropdown */}
+          {showSettings && (
+            <div className="absolute left-0 mt-2 w-48 bg-white dark:bg-black/90 border border-black/20 dark:border-white/20 rounded-lg shadow-lg z-50">
+              <button
+                onClick={() => {
+                  setShowSettings(false);
+                  signOut({ redirect: true, callbackUrl: "/" });
+                }}
+                className="w-full text-left px-4 py-3 hover:bg-black/5 dark:hover:bg-white/10 rounded-lg transition text-red-600 dark:text-red-400 font-medium"
+              >
+                Logout
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Logo (Center) */}
         <Logo />
+
+        {/* Connection History Button (Top Right) */}
+        <button
+          onClick={() => setShowConnectionHistory(!showConnectionHistory)}
+          className="p-2 hover:bg-black/10 dark:hover:bg-white/10 rounded-lg transition relative"
+          title="Network History"
+        >
+          <HugeiconsIcon icon={History} className="h-6 w-6" />
+          {connections.length > 0 && (
+            <span className="absolute top-0 right-0 h-5 w-5 bg-blue-600 text-white text-xs rounded-full flex items-center justify-center font-medium">
+              {connections.length}
+            </span>
+          )}
+        </button>
       </header>
 
       {/* Main Content */}
       <main className="flex flex-1 items-center justify-center px-4">
-        <div className="w-full max-w-md text-center space-y-6">
+        <div className="w-full max-w-md text-center space-y-4 mb-8">
+          {/* 🎥 YOUR VIDEO */}
+
+          <div className="text-left">
+            <h1 className="font-medium">
+              Welcome, {session?.user?.name || "Professional"}!
+            </h1>
+            <p className="text-sm inline-flex items-center gap-1 text-black/60 dark:text-white/60">
+              You connected with {weeklyCount}{" "}
+              {weeklyCount === 1 ? "person" : "people"} this week{" "}
+              <span>
+                <HugeiconsIcon
+                  icon={TradeUpIcon}
+                  className="h-4 w-4 text-blue-700"
+                />
+              </span>
+            </p>
+          </div>
+
+          <div className="flex justify-center">
+            <video
+              ref={videoRef}
+              autoPlay
+              playsInline
+              muted
+              className="w-full h-full min-w-full min-h-full rounded-xl bg-black object-cover border"
+            />
+          </div>
+
+          {/* CAMERA CONTROLS */}
+
+          {/* BUTTON */}
           <Button
             size="lg"
             onClick={handleMatchmake}
-            className="w-full rounded-full py-8 text-lg cursor-pointer  bg-blue-600 hover:bg-blue-600/85"
+            className="w-full rounded-full py-8 text-lg cursor-pointer bg-blue-600 hover:bg-blue-600/85"
             disabled={loading}
           >
             {loading && <Spinner className="mr-2 h-4 w-4 animate-spin" />}
-            {loading ? "Searching..." : "Enter Matchmaking"}
+            {loading ? "Searching..." : "Start Networking"}
           </Button>
+
           {status && (
             <p className="text-sm text-black/60 dark:text-white/60">{status}</p>
           )}
         </div>
       </main>
+
+      {/* Connection History Modal */}
+      {showConnectionHistory && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-40 p-4">
+          <div className="bg-white dark:bg-black border border-black/20 dark:border-white/20 rounded-lg shadow-xl w-full max-w-md max-h-96 flex flex-col">
+            {/* Modal Header */}
+            <div className="flex items-center justify-between p-4 border-b border-black/10 dark:border-white/10">
+              <h2 className="text-lg font-semibold">Network History</h2>
+              <button
+                onClick={() => setShowConnectionHistory(false)}
+                className="p-1 hover:bg-black/10 dark:hover:bg-white/10 rounded transition"
+              >
+                <HugeiconsIcon icon={Close} className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Modal Content */}
+            <div className="flex-1 overflow-y-auto p-4">
+              {connectionsLoading ? (
+                <div className="flex justify-center items-center h-full">
+                  <Spinner className="h-5 w-5 animate-spin" />
+                </div>
+              ) : connections.length === 0 ? (
+                <p className="text-center text-black/60 dark:text-white/60 py-8">
+                  No connections yet. Start networking to build your history!
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {connections.map((conn, idx) => {
+                    // Determine the other person's name
+                    const otherName =
+                      session?.user?.email &&
+                      (conn.user1_name === session.user.name
+                        ? conn.user2_name
+                        : conn.user1_name);
+                    const acceptedDate = new Date(conn.accepted_at);
+                    const formattedDate = acceptedDate.toLocaleDateString(
+                      "en-US",
+                      {
+                        month: "short",
+                        day: "numeric",
+                        year:
+                          acceptedDate.getFullYear() !==
+                          new Date().getFullYear()
+                            ? "numeric"
+                            : undefined,
+                      },
+                    );
+
+                    return (
+                      <div
+                        key={idx}
+                        className="p-3 bg-black/5 dark:bg-white/5 rounded-lg border border-black/10 dark:border-white/10"
+                      >
+                        <p className="font-medium text-sm">{otherName}</p>
+                        <p className="text-xs text-black/60 dark:text-white/60">
+                          Connected on {formattedDate}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

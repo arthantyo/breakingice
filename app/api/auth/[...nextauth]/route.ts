@@ -1,16 +1,82 @@
 import NextAuth from "next-auth";
-import LinkedInProvider from "next-auth/providers/linkedin";
+import { OAuthConfig } from "next-auth/providers/oauth";
+import { supabase } from "@/lib/supabase";
+
+interface LinkedInProfile extends Record<string, any> {
+  sub: string;
+  name: string;
+  email: string;
+  picture?: string;
+}
+
+const LinkedinProvider = (
+  config: Partial<OAuthConfig<LinkedInProfile>>,
+): OAuthConfig<LinkedInProfile> => ({
+  id: "linkedin",
+  name: "LinkedIn",
+  type: "oauth",
+  client: { token_endpoint_auth_method: "client_secret_post" },
+  issuer: "https://www.linkedin.com",
+  profile: (profile) => ({
+    id: profile.sub,
+    name: profile.name,
+    email: profile.email || "",
+    image: profile.picture,
+  }),
+  wellKnown: "https://www.linkedin.com/oauth/.well-known/openid-configuration",
+  authorization: {
+    params: {
+      scope: "openid profile email",
+    },
+  },
+  ...config,
+});
 
 const handler = NextAuth({
   providers: [
-    LinkedInProvider({
+    LinkedinProvider({
       clientId: process.env.LINKEDIN_CLIENT_ID || "",
       clientSecret: process.env.LINKEDIN_CLIENT_SECRET || "",
-      authorization: { params: { scope: "r_liteprofile r_emailaddress" } },
     }),
   ],
   secret: process.env.NEXTAUTH_SECRET,
+  pages: {
+    signIn: "/",
+    error: "/",
+  },
   callbacks: {
+    async redirect({ url, baseUrl }) {
+      // Redirect to /lobby after successful sign-in
+      if (url.startsWith(baseUrl)) {
+        return `${baseUrl}/lobby`;
+      }
+      return baseUrl + "/lobby";
+    },
+    async signIn({ profile }) {
+      try {
+        if (profile) {
+          console.log(profile);
+          const { sub, name, email, picture } = profile as any;
+          // Upsert user in Supabase
+          await supabase
+            .from("users")
+            .upsert(
+              {
+                linkedin_id: sub,
+                email: email || "",
+                name,
+                image: picture,
+              },
+              { onConflict: "linkedin_id" },
+            )
+            .throwOnError();
+        }
+        return true;
+      } catch (error) {
+        console.error("Error saving user to Supabase:", error);
+        return true; // Allow sign-in even if Supabase save fails
+      }
+    },
     async jwt({ token, account, profile }) {
       if (account) {
         token.accessToken = account.access_token;
@@ -23,13 +89,9 @@ const handler = NextAuth({
     async session({ session, token }) {
       if (token && (token as any).profile) {
         const p = (token as any).profile;
-        // LinkedIn returns localizedFirstName / localizedLastName in some responses
-        const name = p.localizedFirstName
-          ? `${p.localizedFirstName} ${p.localizedLastName || ""}`.trim()
-          : p.name || session.user?.name;
         session.user = {
           ...session.user,
-          name,
+          name: p.name || session.user?.name,
         } as any;
       }
       return session;
