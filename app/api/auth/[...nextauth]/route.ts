@@ -94,6 +94,20 @@ const handler = NextAuth({
           name: p.name || session.user?.name,
         } as any;
       }
+      
+      // Fetch user ID from Supabase and add to session
+      if (session.user?.email) {
+        const { data: user } = await supabase
+          .from("users")
+          .select("id")
+          .eq("email", session.user.email)
+          .single();
+        
+        if (user) {
+          (session.user as any).id = user.id;
+        }
+      }
+      
       return session;
     },
   },

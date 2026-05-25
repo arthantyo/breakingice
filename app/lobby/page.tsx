@@ -263,16 +263,28 @@ export default function LobbyPage() {
               ) : (
                 <div className="space-y-3">
                   {connections.map((conn, idx) => {
-                    // Determine the other person's name
-                    const otherName =
-                      session?.user?.email &&
-                      (conn.user1_name === session.user.name
-                        ? conn.user2_name
-                        : conn.user1_name);
+                    // Determine the other person's name and LinkedIn using user ID
+                    const userId = (session?.user as any)?.id;
+                    const isUser1 = userId === conn.user1_id;
+                    const myName = isUser1 ? conn.user1_name : conn.user2_name;
+                    const otherName = isUser1
+                      ? conn.user2_name
+                      : conn.user1_name;
+
                     const acceptedDate = new Date(conn.accepted_at);
-                    const formattedDate = acceptedDate.toLocaleDateString(
-                      "en-US",
-                      {
+                    const now = new Date();
+                    const diffMs = now.getTime() - acceptedDate.getTime();
+                    const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+
+                    let timeAgo = "";
+                    if (diffDays === 0) {
+                      timeAgo = "Today";
+                    } else if (diffDays === 1) {
+                      timeAgo = "Yesterday";
+                    } else if (diffDays < 7) {
+                      timeAgo = `${diffDays} days ago`;
+                    } else {
+                      timeAgo = acceptedDate.toLocaleDateString("en-US", {
                         month: "short",
                         day: "numeric",
                         year:
@@ -280,18 +292,37 @@ export default function LobbyPage() {
                           new Date().getFullYear()
                             ? "numeric"
                             : undefined,
-                      },
-                    );
+                      });
+                    }
 
                     return (
                       <div
                         key={idx}
-                        className="p-3 bg-black/5 dark:bg-white/5 rounded-lg border border-black/10 dark:border-white/10"
+                        className="p-4 bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-950/30 dark:to-indigo-950/30 rounded-lg border border-blue-200 dark:border-blue-800/50"
                       >
-                        <p className="font-medium text-sm">{otherName}</p>
-                        <p className="text-xs text-black/60 dark:text-white/60">
-                          Connected on {formattedDate}
-                        </p>
+                        <div className="flex items-start justify-between">
+                          <div className="flex-1">
+                            <p className="font-semibold text-sm text-black dark:text-white">
+                              {otherName}
+                            </p>
+                            <p className="text-xs text-black/60 dark:text-white/60 mt-1">
+                              LinkedIn: {otherName}
+                            </p>
+                          </div>
+                          <div className="text-right">
+                            <p className="text-xs font-medium text-blue-600 dark:text-blue-400">
+                              {timeAgo}
+                            </p>
+                            <p className="text-xs text-black/50 dark:text-white/50 mt-1">
+                              Connected
+                            </p>
+                          </div>
+                        </div>
+                        {conn.room_id && (
+                          <p className="text-xs text-black/40 dark:text-white/40 mt-2">
+                            Room ID: {conn.room_id}
+                          </p>
+                        )}
                       </div>
                     );
                   })}

@@ -49,8 +49,7 @@ export async function recordConnection(
       .single();
 
     if (error) {
-      console.error("Error recording connection:", error);
-      return null;
+      throw error;
     }
 
     return data;

@@ -19,6 +19,7 @@ import { useSession } from "next-auth/react";
 import * as React from "react";
 import { io, Socket } from "socket.io-client";
 import { recordConnection } from "@/lib/connections";
+import Confetti from "react-confetti-boom";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -64,6 +65,8 @@ export default function RoomPage() {
   const [peerLinkedinUsername, setPeerLinkedinUsername] = React.useState("");
   const [myLinkedinUsername, setMyLinkedinUsername] = React.useState("");
   const [peerEmail, setPeerEmail] = React.useState("");
+  const [showConfetti, setShowConfetti] = React.useState(false);
+  const [connectionError, setConnectionError] = React.useState("");
 
   const toggleVideo = () => {
     const stream = localStreamRef.current;
@@ -148,7 +151,13 @@ export default function RoomPage() {
       "accepted",
       linkedinUsername,
       peerLinkedinUsername,
-    ).catch((err) => console.error("Failed to record connection:", err));
+    ).catch((err: any) => {
+      if (err?.code === "23505") {
+        setConnectionError("You've already connected with this person!");
+      } else {
+        console.error("Failed to record connection:", err);
+      }
+    });
     setLinkedinUsername("");
     setShowContactDetailsDialog(false);
   };
@@ -332,8 +341,23 @@ export default function RoomPage() {
     };
   }, [callConnected]);
 
+  React.useEffect(() => {
+    if (bothConnected) {
+      setShowConfetti(true);
+      setTimeout(() => setShowConfetti(false), 3000);
+    }
+  }, [bothConnected]);
+
   return (
     <div className="min-h-screen flex flex-col items-center justify-center p-4">
+      {showConfetti && (
+        <Confetti
+          mode="boom"
+          particleCount={100}
+          colors={["#3b82f6", "#10b981", "#f59e0b", "#ec4899"]}
+          launchSpeed={2}
+        />
+      )}
       <header className="w-full  px-6 py-4 flex items-center justify-center">
         <Logo />
       </header>
@@ -448,12 +472,23 @@ export default function RoomPage() {
         {/* Contact Details Dialog */}
         <AlertDialog
           open={showContactDetailsDialog}
-          onOpenChange={setShowContactDetailsDialog}
+          onOpenChange={(open) => {
+            setShowContactDetailsDialog(open);
+            if (!open) setConnectionError("");
+          }}
         >
           <AlertDialogContent className="max-w-md">
+            {connectionError && (
+              <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded text-sm text-red-700">
+                {connectionError}
+              </div>
+            )}
             {showConnectRequest ? (
               <>
                 <AlertDialogTitle>Accept Connection</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Share your LinkedIn username to connect.
+                </AlertDialogDescription>
                 <div className="space-y-4 py-4">
                   {/* Peer's LinkedIn Profile */}
 
@@ -485,6 +520,9 @@ export default function RoomPage() {
             ) : (
               <>
                 <AlertDialogTitle>Send Connection Request</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Share your LinkedIn username to connect with your peer.
+                </AlertDialogDescription>
                 <div className="space-y-4 py-4">
                   {/* LinkedIn Username */}
                   <div className="space-y-2">
