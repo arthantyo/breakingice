@@ -62,6 +62,7 @@ export default function RoomPage() {
     React.useState(false);
   const [linkedinUsername, setLinkedinUsername] = React.useState("");
   const [peerLinkedinUsername, setPeerLinkedinUsername] = React.useState("");
+  const [myLinkedinUsername, setMyLinkedinUsername] = React.useState("");
   const [peerEmail, setPeerEmail] = React.useState("");
 
   const toggleVideo = () => {
@@ -109,7 +110,9 @@ export default function RoomPage() {
   const submitContactDetails = () => {
     if (!linkedinUsername.trim()) return;
     setMyName(session?.user?.name || "");
+    setMyLinkedinUsername(linkedinUsername);
     setConnectRequested(true);
+    console.log(session);
     socketRef.current?.emit("connect-request", {
       roomId,
       name: session?.user?.name || "",
@@ -124,8 +127,10 @@ export default function RoomPage() {
   const acceptConnection = () => {
     if (!linkedinUsername.trim()) return;
     setMyName(session?.user?.name || "");
+    setMyLinkedinUsername(linkedinUsername);
     setBothConnected(true);
     setPeerConnected(true);
+
     socketRef.current?.emit("connect-accepted", {
       roomId,
       name: session?.user?.name || "",
@@ -134,17 +139,16 @@ export default function RoomPage() {
       linkedinUsername: linkedinUsername,
     });
 
-    // Record connection - ONLY the acceptor records
-    if (userEmail && peerEmail && peerName) {
-      recordConnection(
-        userEmail,
-        peerEmail,
-        session?.user?.name || "",
-        peerName,
-        roomId,
-        "accepted",
-      ).catch((err) => console.error("Failed to record connection:", err));
-    }
+    recordConnection(
+      userEmail,
+      peerEmail,
+      session?.user?.name || "",
+      peerName,
+      roomId,
+      "accepted",
+      linkedinUsername,
+      peerLinkedinUsername,
+    ).catch((err) => console.error("Failed to record connection:", err));
     setLinkedinUsername("");
     setShowContactDetailsDialog(false);
   };
@@ -260,6 +264,7 @@ export default function RoomPage() {
         email?: string;
         linkedinUsername?: string;
       }) => {
+        console.log(name, email, linkedinUsername);
         setPeerName(name);
         setPeerEmail(email || "");
         setPeerLinkedinUsername(linkedinUsername || "");
@@ -347,17 +352,6 @@ export default function RoomPage() {
               </span>
             </div>
           )}
-          {/* {bothConnected && (
-            <div className="bg-green-50 border border-green-200 rounded-lg p-4 w-full max-w-sm">
-              <h3 className="font-semibold text-green-900 mb-2">Connected!</h3>
-              <p className="text-sm text-green-800">
-                You: <span className="font-semibold">{myName}</span>
-              </p>
-              <p className="text-sm text-green-800">
-                Peer: <span className="font-semibold">{peerName}</span>
-              </p>
-            </div>
-          )} */}
         </div>
 
         <div className="flex gap-4 mb-6">
@@ -451,8 +445,6 @@ export default function RoomPage() {
           )}
         </div>
 
-        {/* Connect Request Dialog - REMOVED: Now goes directly to contact details */}
-
         {/* Contact Details Dialog */}
         <AlertDialog
           open={showContactDetailsDialog}
@@ -497,7 +489,7 @@ export default function RoomPage() {
                   {/* LinkedIn Username */}
                   <div className="space-y-2">
                     <Label htmlFor="init-linkedin">
-                      Your LinkedIn Username *
+                      Your LinkedIn Username
                     </Label>
                     <Input
                       id="init-linkedin"

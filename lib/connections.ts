@@ -7,6 +7,8 @@ export async function recordConnection(
   user2Name: string,
   roomId: string,
   status: "accepted" | "rejected" = "accepted",
+  user1LinkedIn?: string,
+  user2LinkedIn?: string,
 ) {
   try {
     // Get user IDs from emails
@@ -16,7 +18,10 @@ export async function recordConnection(
       .in("email", [user1Email, user2Email]);
 
     if (usersError || !users || users.length < 2) {
-      console.error("Failed to fetch users:", usersError);
+      console.error(
+        "Failed to fetch users:",
+        usersError?.message || usersError,
+      );
       return null;
     }
 
@@ -34,8 +39,8 @@ export async function recordConnection(
       .insert({
         user1_id: user1.id,
         user2_id: user2.id,
-        user1_name: user1Name,
-        user2_name: user2Name,
+        user1_name: user1LinkedIn || user1Name,
+        user2_name: user2LinkedIn || user2Name,
         room_id: roomId,
         status,
         accepted_at: status === "accepted" ? new Date() : null,
