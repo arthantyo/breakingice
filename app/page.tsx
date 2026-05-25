@@ -14,14 +14,81 @@ export default function Home() {
       router.push("/lobby");
     }
   }, [session, router]);
+
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-white px-4 py-10 font-sans dark:bg-black">
+      <style>{`
+        @keyframes fadeInUp {
+          from {
+            opacity: 0;
+            transform: translateY(20px);
+          }
+          to {
+            opacity: 1;
+            transform: translateY(0);
+          }
+        }
+
+        @keyframes slideInLeft {
+          from {
+            opacity: 0;
+            transform: translateX(-20px);
+          }
+          to {
+            opacity: 1;
+            transform: translateX(0);
+          }
+        }
+
+        .animate-fade-in-up {
+          animation: fadeInUp 0.6s ease-out forwards;
+        }
+
+        .animate-slide-in-left {
+          animation: slideInLeft 0.6s ease-out forwards;
+        }
+
+        .animate-delay-1 {
+          animation-delay: 0.1s;
+        }
+
+        .animate-delay-2 {
+          animation-delay: 0.2s;
+        }
+
+        .animate-delay-3 {
+          animation-delay: 0.3s;
+        }
+
+        .animate-delay-4 {
+          animation-delay: 0.4s;
+        }
+
+        .testimonial-card {
+          transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .testimonial-card:hover {
+          transform: translateY(-8px);
+          box-shadow: 0 20px 40px rgba(59, 130, 246, 0.15);
+        }
+
+        .testimonial-card:hover {
+          border-color: rgb(59, 130, 246);
+        }
+
+        .dark .testimonial-card:hover {
+          border-color: rgb(96, 165, 250);
+          box-shadow: 0 20px 40px rgba(59, 130, 246, 0.25);
+        }
+      `}</style>
+
       <main className="flex w-full max-w-6xl flex-col items-center gap-10 sm:gap-12">
         {/* Hero Section */}
-        <div className="flex flex-col items-center gap-6 text-center">
+        <div className="flex flex-col items-center gap-6 text-center animate-fade-in-up">
           <Logo />
 
-          <p className="max-w-2xl  text-black/70 dark:text-white/70 sm:text-xl md:text-xl">
+          <p className="max-w-2xl text-black/70 dark:text-white/70 sm:text-xl md:text-xl">
             An online speed networking platform for professionals
           </p>
 
@@ -47,7 +114,7 @@ export default function Home() {
         <div className="grid w-full grid-cols-1 gap-4 sm:grid-cols-2">
           {/* Left Column */}
           <div className="space-y-4">
-            <div className="rounded-2xl border border-black/10 bg-black/[0.03] p-5 backdrop-blur dark:border-white/10 dark:bg-white/10">
+            <div className="testimonial-card animate-fade-in-up animate-delay-1 rounded-2xl border border-black/10 bg-black/[0.03] p-5 backdrop-blur dark:border-white/10 dark:bg-white/10">
               <div className="mb-4 flex items-center gap-3">
                 <div className="h-10 w-10 rounded-full bg-black/10 dark:bg-white/20" />
                 <div className="space-y-1">
@@ -60,7 +127,7 @@ export default function Home() {
               </p>
             </div>
 
-            <div className="rounded-2xl border border-black/10 bg-black/[0.03] p-5 backdrop-blur dark:border-white/10 dark:bg-white/10">
+            <div className="testimonial-card animate-fade-in-up animate-delay-3 rounded-2xl border border-black/10 bg-black/[0.03] p-5 backdrop-blur dark:border-white/10 dark:bg-white/10">
               <div className="mb-4 flex items-center gap-3">
                 <div className="h-10 w-10 rounded-full bg-emerald-500/30" />
                 <div className="space-y-1">
@@ -76,7 +143,7 @@ export default function Home() {
 
           {/* Right Column */}
           <div className="space-y-4 sm:pt-6">
-            <div className="rounded-2xl border border-black/10 bg-black/[0.03] p-5 backdrop-blur dark:border-white/10 dark:bg-white/10">
+            <div className="testimonial-card animate-fade-in-up animate-delay-2 rounded-2xl border border-black/10 bg-black/[0.03] p-5 backdrop-blur dark:border-white/10 dark:bg-white/10">
               <div className="mb-4 flex items-center gap-3">
                 <div className="h-10 w-10 rounded-full bg-blue-500/30" />
                 <div className="space-y-1">
@@ -89,7 +156,7 @@ export default function Home() {
               </p>
             </div>
 
-            <div className="rounded-2xl border border-black/10 bg-black/[0.03] p-5 backdrop-blur dark:border-white/10 dark:bg-white/10">
+            <div className="testimonial-card animate-fade-in-up animate-delay-4 rounded-2xl border border-black/10 bg-black/[0.03] p-5 backdrop-blur dark:border-white/10 dark:bg-white/10">
               <div className="mb-4 flex items-center gap-3">
                 <div className="h-10 w-10 rounded-full bg-purple-500/30" />
                 <div className="space-y-1">
